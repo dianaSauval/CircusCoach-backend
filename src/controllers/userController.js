@@ -98,7 +98,7 @@ const marcarClaseCurso = async (req, res) => {
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     let curso = user.progresoCursos.find(
-      (p) => p.courseId.toString() === courseId,
+      (p) => p.courseId.toString() === courseId
     );
     if (!curso) {
       user.progresoCursos.push({ courseId, clasesCompletadas: [classId] });
@@ -128,11 +128,11 @@ const desmarcarClaseCurso = async (req, res) => {
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     const progreso = user.progresoCursos.find(
-      (p) => p.courseId.toString() === courseId,
+      (p) => p.courseId.toString() === courseId
     );
     if (progreso) {
       progreso.clasesCompletadas = progreso.clasesCompletadas.filter(
-        (cid) => cid.toString() !== classId,
+        (cid) => cid.toString() !== classId
       );
     }
     await user.save();
@@ -156,7 +156,7 @@ const marcarClaseFormacion = async (req, res) => {
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     let formacion = user.progresoFormaciones.find(
-      (p) => p.formationId.toString() === formationId,
+      (p) => p.formationId.toString() === formationId
     );
     if (!formacion) {
       user.progresoFormaciones.push({
@@ -189,11 +189,11 @@ const desmarcarClaseFormacion = async (req, res) => {
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     const progreso = user.progresoFormaciones.find(
-      (p) => p.formationId.toString() === formationId,
+      (p) => p.formationId.toString() === formationId
     );
     if (progreso) {
       progreso.clasesCompletadas = progreso.clasesCompletadas.filter(
-        (cid) => cid.toString() !== classId,
+        (cid) => cid.toString() !== classId
       );
     }
     await user.save();
@@ -216,7 +216,7 @@ const obtenerProgresoFormacion = async (req, res) => {
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     const progreso = user.progresoFormaciones.find(
-      (p) => p.formationId.toString() === formationId,
+      (p) => p.formationId.toString() === formationId
     );
     res.json(progreso || { formationId, clasesCompletadas: [] });
   } catch (error) {
@@ -231,12 +231,12 @@ const obtenerProgresoCurso = async (req, res) => {
 
   try {
     const user = await User.findById(id).populate(
-      "progresoCursos.clasesCompletadas",
+      "progresoCursos.clasesCompletadas"
     );
     if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
 
     const progreso = user.progresoCursos.find(
-      (p) => p.courseId.toString() === courseId,
+      (p) => p.courseId.toString() === courseId
     );
     res.json(progreso || { courseId, clasesCompletadas: [] });
   } catch (error) {
@@ -256,11 +256,11 @@ const comprarCurso = async (req, res) => {
     }
 
     const yaComprado = user.cursosComprados.some(
-      (item) => item.courseId?.toString() === courseId,
+      (item) => item.courseId?.toString() === courseId
     );
 
     const yaAceptado = user.aceptacionTerminos.some(
-      (item) => item.itemId?.toString() === courseId && item.tipo === "curso",
+      (item) => item.itemId?.toString() === courseId && item.tipo === "curso"
     );
 
     if (!yaComprado) {
@@ -295,26 +295,56 @@ const comprarCurso = async (req, res) => {
 };
 
 // Obtener cursos y formaciones compradas
+// Obtener cursos, formaciones y libros comprados
 const getComprasDelUsuario = async (req, res) => {
   try {
     const userId = req.user.id;
+
     const user = await User.findById(userId)
       .populate("cursosComprados.courseId")
       .populate("formacionesCompradas.formationId")
       .populate("librosComprados.bookId");
 
-    if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
+    if (!user) {
+      return res.status(404).json({
+        error: "Usuario no encontrado",
+      });
+    }
+
+    // Filtrar referencias a contenidos que ya no existen
+    const cursos = (user.cursosComprados || []).filter((c) => c?.courseId?._id);
+
+    const formaciones = (user.formacionesCompradas || []).filter(
+      (f) => f?.formationId?._id
+    );
+
+    const libros = (user.librosComprados || []).filter((l) => l?.bookId?._id);
+
+    // Detectar referencias inválidas sin eliminar compras
+    console.log("📚 Compras del usuario:", {
+      cursos: cursos.length,
+      formaciones: formaciones.length,
+      libros: libros.length,
+    });
+
+    console.log("⚠️ Referencias no encontradas:", {
+      cursos: user.cursosComprados.length - cursos.length,
+      formaciones: user.formacionesCompradas.length - formaciones.length,
+      libros: user.librosComprados.length - libros.length,
+    });
 
     res.json({
-      cursos: user.cursosComprados,
-      formaciones: user.formacionesCompradas,
-      libros: user.librosComprados,
+      cursos,
+      formaciones,
+      libros,
     });
   } catch (error) {
     console.error("❌ Error en getComprasDelUsuario:", error);
-    res
-      .status(500)
-      .json({ error: "Error en el servidor", details: error.message });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+      details: error.message,
+    });
   }
 };
 

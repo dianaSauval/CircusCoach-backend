@@ -11,10 +11,15 @@ const LangStringSchema = new mongoose.Schema(
 
 const discountSchema = new mongoose.Schema(
   {
-    // ✅ multilenguaje
-    name: { type: LangStringSchema, required: true },
-    // ✅ multilenguaje (opcional)
-    description: { type: LangStringSchema, default: () => ({ es: "", en: "", fr: "" }) },
+    name: {
+      type: LangStringSchema,
+      required: true,
+    },
+
+    description: {
+      type: LangStringSchema,
+      default: () => ({ es: "", en: "", fr: "" }),
+    },
 
     percentage: { type: Number, default: 0 },
     amount: { type: Number, default: 0 },
@@ -26,7 +31,7 @@ const discountSchema = new mongoose.Schema(
 
     type: {
       type: String,
-      enum: ["course", "formation", "both"],
+      enum: ["course", "formation", "book", "both", "all"],
       default: "course",
     },
 
@@ -37,11 +42,13 @@ const discountSchema = new mongoose.Schema(
       },
     ],
 
-    // ✅ mejor hacerlo multilenguaje para que se vea bien en EN/FR
     targetItems: [
       {
         _id: { type: String, required: true },
-        title: { type: LangStringSchema, required: true },
+        title: {
+          type: LangStringSchema,
+          required: true,
+        },
       },
     ],
   },
