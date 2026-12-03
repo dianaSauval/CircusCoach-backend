@@ -1,73 +1,105 @@
+// utils/registrarCompraUsuario.js
+
+const mongoose = require("mongoose");
+
 const User = require("../models/User");
+
 const actualizarCompraConExpiracion = require("./actualizarCompraConExpiracion");
 
 const registrarCompraUsuario = async (userId, items, paymentIntentId) => {
-  const agregados = [];
-  const yaTenia = [];
-
-  const result = await User.findOneAndUpdate(
-    { _id: userId, intentsConfirmados: { $ne: paymentIntentId } },
-    { $addToSet: { intentsConfirmados: paymentIntentId } },
-    { new: true }
-  );
-
-  if (!result) {
-    console.log("⚠️ Este PaymentIntent ya fue procesado anteriormente");
-    return { agregados: [], yaTenia: [], yaProcesado: true };
+  if (
+    !userId ||
+    !paymentIntentId ||
+    !Array.isArray(items) ||
+    items.length === 0
+  ) {
+    throw new Error("Datos de compra inválidos");
   }
 
-  console.log("🧾 Ítems recibidos:", items);
+  return mongoose.connection.transaction(async (session) => {
+    const agregados = [];
+    const yaTenia = [];
 
-  for (let item of items) {
-    console.log("🔍 Analizando item:", item);
+    // Buscar usuario dentro de la transacción
+    const usuario = await User.findById(userId).session(session);
 
-    if (!item || !item.id || !item.type) {
-      console.warn("❗ Item inválido detectado:", item);
-      continue;
+    if (!usuario) {
+      throw new Error("Usuario no encontrado");
     }
 
-    const itemId = item.id.toString();
+    // Comprobar si el pago ya fue registrado
+    if (usuario.intentsConfirmados.includes(paymentIntentId)) {
+      console.log("⚠️ PaymentIntent ya procesado");
 
-    const estado = actualizarCompraConExpiracion(result, item.type, itemId);
-    console.log(
-      `🔁 Resultado de actualizarCompraConExpiracion para ${item.type} ${itemId}:`,
-      estado
-    );
-
-    if (estado === "agregado" || estado === "renovado") {
-      agregados.push(item);
-    } else if (estado === "ya_vigente") {
-      yaTenia.push(item);
+      return {
+        agregados: [],
+        yaTenia: [],
+        yaProcesado: true,
+      };
     }
 
-    const tipoTraducido =
-      item.type === "course"
-        ? "curso"
-        : item.type === "formation"
-          ? "formacion"
-          : item.type === "book"
-            ? "libro"
-            : item.type;
+    // =========================
+    // REGISTRAR PRODUCTOS
+    // =========================
 
-    const yaAceptado = result.aceptacionTerminos.some(
-      (r) => r.itemId.toString() === itemId && r.tipo === tipoTraducido
-    );
+    const tipos = {
+      course: "curso",
+      formation: "formacion",
+      book: "libro",
+    };
 
-    if (!yaAceptado) {
-      console.log("📝 Registrando aceptación de términos para:", itemId);
-      result.aceptacionTerminos.push({
-        tipo: tipoTraducido,
-        itemId: item.id,
-        aceptado: true,
-        fecha: new Date(),
-      });
+    for (const item of items) {
+      if (
+        !item?.id ||
+        !["course", "formation", "book"].includes(item.type) ||
+        !mongoose.Types.ObjectId.isValid(item.id)
+      ) {
+        throw new Error("Producto inválido en la compra");
+      }
+
+      const itemId = String(item.id);
+
+      const estado = actualizarCompraConExpiracion(usuario, item.type, itemId);
+
+      if (estado === "agregado" || estado === "renovado") {
+        agregados.push(item);
+      } else if (estado === "ya_vigente") {
+        yaTenia.push(item);
+      } else {
+        throw new Error("No se pudo registrar el acceso al producto");
+      }
+
+      const tipoTraducido = tipos[item.type];
+
+      const yaAceptado = usuario.aceptacionTerminos.some(
+        (registro) =>
+          String(registro.itemId) === itemId &&
+          registro.tipo === tipoTraducido &&
+          registro.aceptado === true
+      );
+
+      if (!yaAceptado) {
+        usuario.aceptacionTerminos.push({
+          tipo: tipoTraducido,
+          itemId: item.id,
+          aceptado: true,
+          fecha: new Date(),
+        });
+      }
     }
-  }
 
-  await result.save();
-  console.log("✅ Compra registrada con éxito:", { agregados, yaTenia });
+    // Marcar el pago como confirmado
+    usuario.intentsConfirmados.push(paymentIntentId);
 
-  return { agregados, yaTenia, yaProcesado: false };
+    // Guardar accesos y confirmación conjuntamente
+    await usuario.save({ session });
+
+    return {
+      agregados,
+      yaTenia,
+      yaProcesado: false,
+    };
+  });
 };
 
 module.exports = registrarCompraUsuario;

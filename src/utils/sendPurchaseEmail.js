@@ -2,23 +2,107 @@
 const sendEmailGmail = require("./sendEmailGmail");
 
 function eur(n) {
-  return new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR" }).format(n);
+  return new Intl.NumberFormat("es-ES", {
+    style: "currency",
+    currency: "EUR",
+  }).format(n);
 }
-
-module.exports = async function sendPurchaseEmail({ to, buyer, order, vendor, policyLinks }) {
+function escapeHtml(value = "") {
+  return String(value ?? "").replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      })[char]
+  );
+}
+module.exports = async function sendPurchaseEmail({
+  to,
+  buyer,
+  order,
+  vendor,
+  policyLinks,
+}) {
   const rows = (order.items || [])
-    .map(
-      (i) => `
-        <tr>
-          <td style="padding:12px 0;border-bottom:1px solid #e8eef2;">
-            <div style="font-size:15px;color:#143251;"><strong>${i.title}</strong></div>
-            <div style="font-size:12px;color:#6b7a8b;">${i.type || "Item"}${i.sku ? ` · ${i.sku}` : ""}</div>
-          </td>
-          <td style="padding:12px 0;text-align:center;border-bottom:1px solid #e8eef2;color:#143251;">${i.qty || 1}</td>
-          <td style="padding:12px 0;text-align:right;border-bottom:1px solid #e8eef2;color:#143251;">${eur(i.price)}</td>
-        </tr>`
-    )
+    .map((i) => {
+      const hasDiscount = Number(i.savings) > 0;
+
+      const discountLabel =
+        i.discountPercentage > 0
+          ? `-${i.discountPercentage}%`
+          : `-${eur(i.savings)}`;
+
+      return `
+      <tr>
+        <td style="padding:12px 0;border-bottom:1px solid #e8eef2;">
+
+          <div style="font-size:15px;color:#143251;">
+            <strong>${escapeHtml(i.title)}</strong>
+          </div>
+
+          <div style="font-size:12px;color:#6b7a8b;">
+            ${escapeHtml(i.type || "Item")}
+            ${i.sku ? ` · ${escapeHtml(i.sku)}` : ""}
+          </div>
+
+          ${
+            hasDiscount
+              ? `
+                <div style="font-size:12px;color:#44838f;margin-top:5px;">
+                  ${escapeHtml(i.discountName || "")}
+                  ${discountLabel}
+                </div>
+              `
+              : ""
+          }
+
+        </td>
+
+        <td style="padding:12px 0;text-align:center;border-bottom:1px solid #e8eef2;color:#143251;">
+          ${i.qty || 1}
+        </td>
+
+        <td style="padding:12px 0;text-align:right;border-bottom:1px solid #e8eef2;color:#143251;">
+
+          ${
+            hasDiscount
+              ? `
+                <div style="font-size:12px;color:#888;text-decoration:line-through;">
+                  ${eur(i.originalPrice)}
+                </div>
+              `
+              : ""
+          }
+
+          <strong>${eur(i.price)}</strong>
+
+        </td>
+      </tr>
+    `;
+    })
     .join("");
+  const originalSubtotal = order.originalSubtotal ?? order.subtotal;
+
+  const discountRow =
+    Number(order.savings) > 0
+      ? `
+      <tr>
+        <td></td>
+
+        <td style="text-align:right;padding:6px 0;color:#44838f;">
+          Descuentos aplicados
+        </td>
+
+        <td style="text-align:right;padding:6px 0;color:#44838f;">
+          -${eur(order.savings)}
+        </td>
+      </tr>
+    `
+      : "";
 
   const shippingRow = order.shipping
     ? `<tr>
@@ -129,10 +213,11 @@ module.exports = async function sendPurchaseEmail({ to, buyer, order, vendor, po
                         <tr>
                           <td></td>
                           <td style="text-align:right;padding:10px 0;font-family:Lato,Arial,sans-serif;color:#143251;">Subtotal</td>
-                          <td style="text-align:right;padding:10px 0;font-family:Lato,Arial,sans-serif;color:#143251;">${eur(order.subtotal)}</td>
+                          <td style="text-align:right;padding:10px 0;font-family:Lato,Arial,sans-serif;color:#143251;">${eur(originalSubtotal)}</td>
                         </tr>
-                        ${shippingRow}
-                        ${taxesRow}
+                       ${discountRow}
+                       ${shippingRow}
+                       ${taxesRow}
                         <tr>
                           <td></td>
                           <td style="text-align:right;padding:10px 0;font-family:Lato,Arial,sans-serif;color:#143251;font-weight:700;">Total</td>
@@ -218,10 +303,15 @@ module.exports = async function sendPurchaseEmail({ to, buyer, order, vendor, po
     ``,
     `RESUMEN:`,
     ...(order.items || []).map(
-      (i) => `- ${i.title} (${i.type || "Item"}) x${i.qty || 1}: ${eur(i.price)}`
+      (i) =>
+        `- ${i.title} (${i.type || "Item"}) x${i.qty || 1}: ${eur(i.price)}`
     ),
     ``,
-    `Subtotal: ${eur(order.subtotal)}`,
+    `Subtotal: ${eur(originalSubtotal)}`,
+
+    Number(order.savings) > 0
+      ? `Descuentos aplicados: -${eur(order.savings)}`
+      : null,
     order.shipping ? `Gastos: ${eur(order.shipping)}` : null,
     order.taxes ? `Impuestos: ${eur(order.taxes)}` : null,
     `Total: ${eur(order.total)}`,

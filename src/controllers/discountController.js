@@ -1,8 +1,7 @@
 const Discount = require("../models/Discount");
 
 // -------- Helpers --------
-const isLangObject = (v) =>
-  v && typeof v === "object" && !Array.isArray(v);
+const isLangObject = (v) => v && typeof v === "object" && !Array.isArray(v);
 
 const toLangObject = (value) => {
   // Si ya es {es,en,fr}, lo devolvemos "limpio"
@@ -32,21 +31,18 @@ const normalizeDiscountPayload = (payload = {}) => {
 
   // ✅ Multilenguaje
   if (body.name !== undefined) body.name = toLangObject(body.name);
-  if (body.description !== undefined) body.description = toLangObject(body.description);
+  if (body.description !== undefined)
+    body.description = toLangObject(body.description);
 
   // ✅ targetItems.title multilenguaje (si lo implementaste)
   if (Array.isArray(body.targetItems)) {
-    body.targetItems = body.targetItems
-      .filter(Boolean)
-      .map((it) => ({
-        _id: it._id,
-        title: toLangObject(it.title),
-      }));
+    body.targetItems = body.targetItems.filter(Boolean).map((it) => ({
+      _id: it._id,
+      title: toLangObject(it.title),
+    }));
 
     // Derivar targetIds desde targetItems
-    body.targetIds = body.targetItems
-      .map((it) => it?._id)
-      .filter(Boolean);
+    body.targetIds = body.targetItems.map((it) => it?._id).filter(Boolean);
   }
 
   // Fechas: inicio a 00:00 y fin a 23:59:59.999 (día inclusivo)
@@ -62,7 +58,8 @@ const normalizeDiscountPayload = (payload = {}) => {
   }
 
   // Números (por si llegan como string)
-  if (body.percentage !== undefined) body.percentage = Number(body.percentage) || 0;
+  if (body.percentage !== undefined)
+    body.percentage = Number(body.percentage) || 0;
   if (body.amount !== undefined) body.amount = Number(body.amount) || 0;
 
   return body;
@@ -79,7 +76,9 @@ exports.createDiscount = async (req, res) => {
     if (!body.name || !hasAnyLang(body.name)) {
       return res
         .status(400)
-        .json({ message: "El nombre del bono es obligatorio (al menos en un idioma)." });
+        .json({
+          message: "El nombre del bono es obligatorio (al menos en un idioma).",
+        });
     }
 
     const nuevoBono = await Discount.create(body);
@@ -99,7 +98,10 @@ exports.updateDiscount = async (req, res) => {
     if (body.name !== undefined && !hasAnyLang(body.name)) {
       return res
         .status(400)
-        .json({ message: "El nombre del bono no puede quedar vacío en todos los idiomas." });
+        .json({
+          message:
+            "El nombre del bono no puede quedar vacío en todos los idiomas.",
+        });
     }
 
     const updated = await Discount.findByIdAndUpdate(req.params.id, body, {
@@ -107,7 +109,8 @@ exports.updateDiscount = async (req, res) => {
       runValidators: true,
     });
 
-    if (!updated) return res.status(404).json({ message: "Bono no encontrado" });
+    if (!updated)
+      return res.status(404).json({ message: "Bono no encontrado" });
     res.json(updated);
   } catch (error) {
     console.error("❌ Error updateDiscount:", error);
@@ -119,7 +122,8 @@ exports.updateDiscount = async (req, res) => {
 exports.deleteDiscount = async (req, res) => {
   try {
     const deleted = await Discount.findByIdAndDelete(req.params.id);
-    if (!deleted) return res.status(404).json({ message: "Bono no encontrado" });
+    if (!deleted)
+      return res.status(404).json({ message: "Bono no encontrado" });
     res.json({ message: "Bono eliminado" });
   } catch (error) {
     console.error("❌ Error deleteDiscount:", error);
@@ -146,11 +150,13 @@ exports.getActiveDiscounts = async (req, res) => {
       active: true,
       startDate: { $lte: now },
       endDate: { $gte: now },
-    });
+    }).sort({ startDate: -1, _id: -1 });
     res.json(activos);
   } catch (error) {
     console.error("❌ Error getActiveDiscounts:", error);
-    res.status(500).json({ message: "Error al obtener los bonos activos", error });
+    res
+      .status(500)
+      .json({ message: "Error al obtener los bonos activos", error });
   }
 };
 

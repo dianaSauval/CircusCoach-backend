@@ -10,6 +10,7 @@ const ResetEdition = require("../models/ResetEdition");
 const registrarCompraUsuario = require("../utils/registrarCompraUsuario");
 const sendPurchaseEmail = require("../utils/sendPurchaseEmail");
 const sendPersonalizedServiceEmail = require("../utils/sendPersonalizedServiceEmail");
+const confirmPurchaseOrder = require("../utils/confirmPurchaseOrder");
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -66,7 +67,69 @@ router.post(
 
         console.log("🔥 checkout.session.completed recibido");
         console.log("👉 metadata completa:", session.metadata);
+        // =========================================================
+        // NUEVO SISTEMA - PAYMENT INTENT
+        // =========================================================
 
+        if (event.type === "payment_intent.succeeded") {
+          const intent = event.data.object;
+
+          // Solo pedidos del nuevo sistema.
+          // No interferir con servicios personalizados.
+          if (!intent.metadata?.orderId) {
+            return res.status(200).send("OK");
+          }
+
+          const result = await confirmPurchaseOrder(intent);
+
+          // Permitir que Stripe reintente si falla el correo.
+          if (!result.emailSent) {
+            return res.status(500).send("Pedido registrado. Email pendiente.");
+          }
+
+          return res.status(200).send("OK");
+        }
+
+        // =========================================================
+        // NUEVO SISTEMA - CHECKOUT
+        // =========================================================
+
+        if (
+          event.type === "checkout.session.completed" ||
+          event.type === "checkout.session.async_payment_succeeded"
+        ) {
+          const session = event.data.object;
+
+          if (
+            session.metadata?.orderId &&
+            session.metadata?.kind !== "personalized-service"
+          ) {
+            if (session.payment_status !== "paid") {
+              return res.status(200).send("Pago pendiente");
+            }
+
+            const intentId =
+              typeof session.payment_intent === "string"
+                ? session.payment_intent
+                : session.payment_intent?.id;
+
+            if (!intentId) {
+              throw new Error("No se encontró el PaymentIntent del pedido");
+            }
+
+            const intent = await stripe.paymentIntents.retrieve(intentId);
+
+            const result = await confirmPurchaseOrder(intent);
+
+            if (!result.emailSent) {
+              return res
+                .status(500)
+                .send("Pedido registrado. Email pendiente.");
+            }
+
+            return res.status(200).send("OK");
+          }
+        }
         // =========================================================
         // A) PAGO EXITOSO DE SERVICIO PERSONALIZADO
         // =========================================================
@@ -193,7 +256,9 @@ router.post(
         // B) PAGO EXITOSO DE COMPRA NORMAL DEL SITIO
         // =========================================================
         console.log("🛒 Entró al flujo de compra normal");
-
+        if (session.payment_status !== "paid") {
+          return res.status(200).send("Pago pendiente");
+        }
         const userId = session.metadata?.userId;
         const items = session.metadata?.items
           ? JSON.parse(session.metadata.items)
@@ -217,9 +282,12 @@ router.post(
           return res.status(200).send("OK");
         }
 
-        const lineItems = await stripe.checkout.sessions.listLineItems(session.id, {
-          limit: 100,
-        });
+        const lineItems = await stripe.checkout.sessions.listLineItems(
+          session.id,
+          {
+            limit: 100,
+          }
+        );
 
         const orderItems = lineItems.data.map((li) => ({
           title: li.description,

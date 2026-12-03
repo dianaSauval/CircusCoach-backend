@@ -9,54 +9,189 @@ const sendPurchaseEmail = require("../utils/sendPurchaseEmail");
 const Course = require("../models/Course");
 const Formation = require("../models/Formation");
 const Book = require("../models/Book");
+const calculateOrderPricing = require("../utils/calculateOrderPricing");
+const PurchaseOrder = require("../models/PurchaseOrder");
+const confirmPurchaseOrder = require("../utils/confirmPurchaseOrder");
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
+// =========================
+// CALCULAR PRECIO DEL CARRITO
+// =========================
+
+router.post("/calcular-carrito", async (req, res) => {
+  try {
+    const { items, language } = req.body;
+
+    const pricing = await calculateOrderPricing(items, language);
+
+    return res.json({
+      success: true,
+      ...pricing,
+    });
+  } catch (error) {
+    console.error("❌ Error al calcular el carrito:", error);
+
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.statusCode ? error.message : "Error al calcular el carrito",
+    });
+  }
+});
 // Crear sesión de Checkout
+
+// =========================
+// CREAR SESIÓN DE CHECKOUT
+// =========================
+
 router.post("/crear-sesion", authMiddleware, async (req, res) => {
   try {
-    const { items } = req.body;
+    const { items, language } = req.body;
 
-    const lineItems = items.map((item) => ({
+    const pricing = await calculateOrderPricing(items, language);
+
+    // Verificar precios mostrados al comprador
+    const preciosCoinciden = pricing.items.every((product, index) => {
+      const receivedPrice = items[index]?.price;
+
+      return (
+        typeof receivedPrice === "number" &&
+        Number.isFinite(receivedPrice) &&
+        Math.round(receivedPrice * 100) === product.unitAmount
+      );
+    });
+
+    if (!preciosCoinciden) {
+      return res.status(409).json({
+        success: false,
+        code: "PRICE_CHANGED",
+        error: "Los precios del carrito se actualizaron.",
+        pricing,
+      });
+    }
+
+    if (pricing.totalCents === 0) {
+      return res.status(400).json({
+        success: false,
+        code: "FREE_ORDER",
+        error: "Este pedido requiere el proceso de compra gratuita.",
+      });
+    }
+
+    if (pricing.totalCents < 50) {
+      return res.status(400).json({
+        success: false,
+        error: "El importe mínimo de pago es de 0,50 €.",
+      });
+    }
+
+    const lang = ["es", "en", "fr"].includes(language) ? language : "es";
+
+    // Guardar pedido
+    const order = await PurchaseOrder.create({
+      userId: req.user.id,
+
+      items: pricing.items,
+
+      subtotalCents: pricing.subtotalCents,
+      savingsCents: pricing.savingsCents,
+      totalCents: pricing.totalCents,
+
+      currency: pricing.currency,
+      language: lang,
+      status: "pending",
+    });
+
+    const lineItems = pricing.items.map((item) => ({
       price_data: {
-        currency: "eur",
+        currency: pricing.currency,
+
         product_data: {
-          name: item.title?.es || item.title || "Producto",
+          name: item.title,
         },
-        unit_amount: Math.round(item.price * 100),
+
+        unit_amount: item.unitAmount,
       },
+
       quantity: 1,
     }));
 
-    const minimalItems = items.map((item) => ({
+    const minimalItems = pricing.items.map((item) => ({
       id: item.id,
       type: item.type,
     }));
 
-    const session = await stripe.checkout.sessions.create({
-      payment_method_types: ["card"],
-      line_items: lineItems,
-      mode: "payment",
-      success_url: `${process.env.CLIENT_URL}/pago-exitoso?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.CLIENT_URL}/carrito`,
-      payment_intent_data: {
-        statement_descriptor: "MYCIRCUSCOACH",
-        statement_descriptor_suffix: "COURSES",
-        payment_method_options: {
-          card: { request_three_d_secure: "automatic" },
+    const serializedItems = JSON.stringify(minimalItems);
+
+    if (serializedItems.length > 500) {
+      await PurchaseOrder.findByIdAndUpdate(order._id, {
+        status: "cancelled",
+      });
+
+      return res.status(400).json({
+        success: false,
+        error: "El carrito contiene demasiados productos.",
+      });
+    }
+
+    const metadata = {
+      userId: String(req.user.id),
+      orderId: String(order._id),
+      items: serializedItems,
+    };
+
+    // Crear sesión de Stripe
+    const session = await stripe.checkout.sessions.create(
+      {
+        payment_method_types: ["card"],
+
+        line_items: lineItems,
+
+        mode: "payment",
+
+        success_url:
+          `${process.env.CLIENT_URL}/pago-exitoso` +
+          "?session_id={CHECKOUT_SESSION_ID}",
+
+        cancel_url: `${process.env.CLIENT_URL}/carrito`,
+
+        payment_intent_data: {
+          statement_descriptor_suffix: "DIGITAL",
+          metadata,
         },
-        metadata: { userId: req.user.id, items: JSON.stringify(minimalItems) },
+
+        payment_method_options: {
+          card: {
+            request_three_d_secure: "automatic",
+          },
+        },
+
+        metadata,
       },
-      metadata: {
-        userId: req.user.id,
-        items: JSON.stringify(minimalItems),
-      },
+      {
+        idempotencyKey: `checkout-${order._id}`,
+      }
+    );
+
+    // Asociar sesión al pedido
+    await PurchaseOrder.findByIdAndUpdate(order._id, {
+      checkoutSessionId: session.id,
+      paymentIntentId: session.payment_intent || null,
     });
 
-    res.json({ id: session.id });
+    return res.json({
+      success: true,
+      id: session.id,
+      orderId: String(order._id),
+      pricing,
+    });
   } catch (error) {
-    console.error("Error al crear sesión de Stripe:", error);
-    res.status(500).json({ error: "Error al crear sesión de pago" });
+    console.error("❌ Error al crear sesión de Stripe:", error);
+
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.statusCode ? error.message : "Error al crear sesión de pago",
+    });
   }
 });
 
@@ -69,6 +204,41 @@ router.get("/confirmar-compra", authMiddleware, async (req, res) => {
   try {
     const session = await stripe.checkout.sessions.retrieve(session_id);
 
+    // Verificar que la compra pertenezca al usuario
+    if (String(session.metadata?.userId) !== String(req.user.id)) {
+      return res.status(403).json({
+        success: false,
+        error: "Esta compra no pertenece al usuario autenticado.",
+      });
+    }
+
+    // Verificar que el pago esté completado
+    if (session.payment_status !== "paid") {
+      return res.status(400).json({
+        success: false,
+        error: "El pago todavía no se ha completado.",
+      });
+    }
+    // Nuevo sistema de pedidos
+    if (session.metadata?.orderId) {
+      const intentId =
+        typeof session.payment_intent === "string"
+          ? session.payment_intent
+          : session.payment_intent?.id;
+
+      if (!intentId) {
+        return res.status(400).json({
+          success: false,
+          error: "No se encontró el PaymentIntent.",
+        });
+      }
+
+      const intent = await stripe.paymentIntents.retrieve(intentId);
+
+      const result = await confirmPurchaseOrder(intent, req.user.id);
+
+      return res.json(result);
+    }
     const items = session.metadata?.items
       ? JSON.parse(session.metadata.items)
       : [];
@@ -110,40 +280,155 @@ router.get("/confirmar-compra", authMiddleware, async (req, res) => {
 });
 
 // Crear PaymentIntent (Elements)
-router.post("/crear-payment-intent", async (req, res) => {
+
+// =========================
+// CREAR PAYMENT INTENT
+// =========================
+
+router.post("/crear-payment-intent", authMiddleware, async (req, res) => {
   try {
-    const { items } = req.body;
-    const total = items.reduce((sum, item) => sum + item.price, 0);
-    // total en centavos y con validación defensiva
-    const amount = Math.round(Number(total) * 100);
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return res.status(400).json({ error: "Monto inválido" });
-    }
-    const paymentIntent = await stripe.paymentIntents.create({
-      amount,
-      currency: "eur",
-      // ✅ Deja que Stripe habilite solo lo disponible en tu cuenta
-      automatic_payment_methods: { enabled: true },
-      statement_descriptor: "MYCIRCUSCOACH",
-      statement_descriptor_suffix: "COURSES",
-      payment_method_options: {
-        card: { request_three_d_secure: "automatic" }, // SCA si el banco lo pide
-      },
-      metadata: {
-        userId: "id-mockeado", // si tenés el real, reemplazalo en producción
-        items: JSON.stringify(
-          items.map((i) => ({
-            id: i.id,
-            type: i.type,
-          }))
-        ),
-      },
+    const { items, language } = req.body;
+
+    // 1. Calcular precios reales desde MongoDB
+    const pricing = await calculateOrderPricing(items, language);
+
+    // 2. Verificar que coincidan con los precios
+    // que está viendo el comprador
+    const preciosCoinciden = pricing.items.every((product, index) => {
+      const receivedPrice = items[index]?.price;
+
+      return (
+        typeof receivedPrice === "number" &&
+        Number.isFinite(receivedPrice) &&
+        Math.round(receivedPrice * 100) === product.unitAmount
+      );
     });
 
-    res.send({ clientSecret: paymentIntent.client_secret });
+    if (!preciosCoinciden) {
+      return res.status(409).json({
+        success: false,
+        code: "PRICE_CHANGED",
+        error: "Los precios del carrito se actualizaron.",
+        pricing,
+      });
+    }
+
+    // 3. Validar importe
+    if (pricing.totalCents === 0) {
+      return res.status(400).json({
+        success: false,
+        code: "FREE_ORDER",
+        error: "Este pedido requiere el proceso de compra gratuita.",
+      });
+    }
+
+    if (pricing.totalCents < 50) {
+      return res.status(400).json({
+        success: false,
+        error: "El importe mínimo para realizar el pago es de 0,50 €.",
+      });
+    }
+
+    const lang = ["es", "en", "fr"].includes(language) ? language : "es";
+
+    // 4. Guardar pedido con los importes reales
+    const order = await PurchaseOrder.create({
+      userId: req.user.id,
+
+      items: pricing.items,
+
+      subtotalCents: pricing.subtotalCents,
+      savingsCents: pricing.savingsCents,
+      totalCents: pricing.totalCents,
+
+      currency: pricing.currency,
+      language: lang,
+      status: "pending",
+    });
+
+    // 5. Crear metadata de la compra
+    const minimalItems = pricing.items.map((item) => ({
+      id: item.id,
+      type: item.type,
+    }));
+
+    const metadata = {
+      userId: String(req.user.id),
+      orderId: String(order._id),
+    };
+
+    // Compatibilidad temporal con las rutas actuales
+    const serializedItems = JSON.stringify(minimalItems);
+
+    if (serializedItems.length > 500) {
+      await PurchaseOrder.findByIdAndUpdate(order._id, {
+        status: "cancelled",
+      });
+
+      return res.status(400).json({
+        success: false,
+        error: "El carrito contiene demasiados productos.",
+      });
+    }
+
+    metadata.items = serializedItems;
+
+    // 6. Crear pago en Stripe
+    let paymentIntent;
+
+    try {
+      paymentIntent = await stripe.paymentIntents.create(
+        {
+          amount: pricing.totalCents,
+          currency: pricing.currency,
+
+          automatic_payment_methods: {
+            enabled: true,
+          },
+
+          statement_descriptor_suffix: "DIGITAL",
+
+          payment_method_options: {
+            card: {
+              request_three_d_secure: "automatic",
+            },
+          },
+
+          metadata,
+        },
+        {
+          idempotencyKey: `order-${order._id}`,
+        }
+      );
+    } catch (stripeError) {
+      console.error(
+        "Error al generar pago del pedido:",
+        order._id,
+        stripeError
+      );
+
+      throw stripeError;
+    }
+
+    // 7. Asociar el pago con el pedido
+    await PurchaseOrder.findByIdAndUpdate(order._id, {
+      paymentIntentId: paymentIntent.id,
+    });
+
+    // 8. Devolver información al frontend
+    return res.json({
+      success: true,
+      clientSecret: paymentIntent.client_secret,
+      orderId: String(order._id),
+      pricing,
+    });
   } catch (error) {
     console.error("❌ Error creando PaymentIntent:", error);
-    res.status(500).send("Error interno");
+
+    return res.status(error.statusCode || 500).json({
+      success: false,
+      error: error.statusCode ? error.message : "Error al preparar el pago",
+    });
   }
 });
 
@@ -157,13 +442,37 @@ router.post(
       const { paymentIntentId } = req.body;
 
       const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-      if (!intent || intent.status !== "succeeded") {
+
+      // Comprobar propietario antes de devolver información
+      if (!intent || String(intent.metadata?.userId) !== String(req.user.id)) {
+        return res.status(403).json({
+          success: false,
+          error: "Este pago no pertenece al usuario autenticado.",
+        });
+      }
+
+      // El banco todavía está procesando el pago
+      if (intent.status === "processing") {
+        return res.status(202).json({
+          success: false,
+          pending: true,
+          message: "El pago todavía está siendo procesado.",
+        });
+      }
+
+      // Comprobar pago exitoso
+      if (intent.status !== "succeeded") {
         return res.status(400).json({
           success: false,
           error: "El pago no se completó correctamente.",
         });
       }
+      // Nuevo sistema de pedidos
+      if (intent.metadata?.orderId) {
+        const result = await confirmPurchaseOrder(intent, req.user.id);
 
+        return res.json(result);
+      }
       const items = intent.metadata?.items
         ? JSON.parse(intent.metadata.items)
         : [];
@@ -265,13 +574,13 @@ router.post(
       // Respondemos éxito igual; si falló el mail, avisamos al front
       return res.json({ success: true, agregados, yaTenia, emailSent });
     } catch (error) {
-      console.error(
-        "❌ Error al confirmar payment intent (y enviar email):",
-        error
-      );
-      return res.status(500).json({
+      console.error("❌ Error al confirmar PaymentIntent:", error);
+
+      return res.status(error.statusCode || 500).json({
         success: false,
-        error: "Error interno al confirmar la compra",
+        error: error.statusCode
+          ? error.message
+          : "Error interno al confirmar la compra",
       });
     }
   }
