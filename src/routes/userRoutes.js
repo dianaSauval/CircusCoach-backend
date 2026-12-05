@@ -1,4 +1,5 @@
 const express = require("express");
+
 const {
   getUsers,
   getUserById,
@@ -8,7 +9,6 @@ const {
   getComprasDelUsuario,
 
   // Cursos
-  comprarCurso,
   marcarClaseCurso,
   desmarcarClaseCurso,
   obtenerProgresoCurso,
@@ -16,35 +16,85 @@ const {
   // Formaciones
   marcarClaseFormacion,
   desmarcarClaseFormacion,
-  obtenerProgresoFormacion
+  obtenerProgresoFormacion,
 } = require("../controllers/userController");
 
-const { authMiddleware, isAdminMiddleware } = require("../middlewares/authMiddleware");
+const {
+  authMiddleware,
+  isAdminMiddleware,
+  isOwnerOrAdminMiddleware,
+} = require("../middlewares/authMiddleware");
 
 const router = express.Router();
 
+// =========================
+// MIS COMPRAS
+// =========================
 
-// 🔹 Compras
 router.get("/mis-compras", authMiddleware, getComprasDelUsuario);
 
-// 🔹 Usuarios
+// =========================
+// USUARIOS
+// =========================
+
 router.get("/", authMiddleware, isAdminMiddleware, getUsers);
-router.get("/:id", authMiddleware, getUserById);
-router.post("/", createUser);
-router.put("/:id", authMiddleware, updateUser);
+
+router.get("/:id", authMiddleware, isOwnerOrAdminMiddleware, getUserById);
+
+router.post("/", authMiddleware, isAdminMiddleware, createUser);
+
+router.put("/:id", authMiddleware, isOwnerOrAdminMiddleware, updateUser);
+
 router.delete("/:id", authMiddleware, isAdminMiddleware, deleteUser);
 
-// 🔹 Compras
-router.post("/:id/comprar/:courseId", authMiddleware, comprarCurso);
+// =========================
+// PROGRESO EN CURSOS
+// =========================
 
-// 🔹 Progreso en Cursos
-router.post("/:id/progreso-curso/:courseId", authMiddleware, marcarClaseCurso);
-router.delete("/:id/progreso-curso/:courseId/:classId", authMiddleware, desmarcarClaseCurso);
-router.get("/:id/progreso-curso/:courseId", authMiddleware, obtenerProgresoCurso);
+router.post(
+  "/:id/progreso-curso/:courseId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  marcarClaseCurso
+);
 
-// 🔹 Progreso en Formaciones
-router.post("/:id/progreso-formacion/:formationId", authMiddleware, marcarClaseFormacion);
-router.delete("/:id/progreso-formacion/:formationId/:classId", authMiddleware, desmarcarClaseFormacion);
-router.get("/:id/progreso-formacion/:formationId", authMiddleware, obtenerProgresoFormacion);
+router.delete(
+  "/:id/progreso-curso/:courseId/:classId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  desmarcarClaseCurso
+);
+
+router.get(
+  "/:id/progreso-curso/:courseId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  obtenerProgresoCurso
+);
+
+// =========================
+// PROGRESO EN FORMACIONES
+// =========================
+
+router.post(
+  "/:id/progreso-formacion/:formationId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  marcarClaseFormacion
+);
+
+router.delete(
+  "/:id/progreso-formacion/:formationId/:classId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  desmarcarClaseFormacion
+);
+
+router.get(
+  "/:id/progreso-formacion/:formationId",
+  authMiddleware,
+  isOwnerOrAdminMiddleware,
+  obtenerProgresoFormacion
+);
 
 module.exports = router;

@@ -5,44 +5,49 @@ const crypto = require("crypto");
 const nodemailer = require("nodemailer");
 const { sendRecoveryEmail } = require("../utils/sendRecoveryEmail");
 
-
-
 const register = async (req, res) => {
   try {
-    const { name, surname, email, password, role } = req.body;
+    const { name, surname, email, password } = req.body;
 
-    // ✅ Validar que todos los campos requeridos estén presentes
+    // Validar campos obligatorios
     if (!name || !surname || !email || !password) {
-      return res.status(400).json({ error: "Todos los campos son obligatorios" });
+      return res.status(400).json({
+        error: "Todos los campos son obligatorios",
+      });
     }
 
-    // 🔎 Verificar si el usuario ya existe
+    // Verificar si el usuario ya existe
     let user = await User.findOne({ email });
+
     if (user) {
-      return res.status(400).json({ error: "El usuario ya existe" });
+      return res.status(400).json({
+        error: "El usuario ya existe",
+      });
     }
 
-    // 🔒 Hashear la contraseña antes de guardarla
+    // Hashear la contraseña
     const hashedPassword = await bcrypt.hash(password, 10);
-    
-    // ✅ Asignar el rol, por defecto "user" si no se especifica
-    const userRole = role || "user";
 
-    // 📌 Crear usuario con los campos correctos
+    // Crear usuario sin permitir elegir el rol
     user = new User({
       name,
-      surname, // Se incluye el apellido
+      surname,
       email,
       password: hashedPassword,
-      role: userRole, 
+      role: "user",
     });
 
     await user.save();
 
-    res.status(201).json({ message: "Usuario creado con éxito" });
+    res.status(201).json({
+      message: "Usuario creado con éxito",
+    });
   } catch (error) {
     console.error("❌ ERROR en /register:", error);
-    res.status(500).json({ error: "Error en el servidor", details: error.message });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+    });
   }
 };
 
@@ -61,14 +66,20 @@ const login = async (req, res) => {
     }
 
     // 🔑 Generar JWT con el ID y el rol del usuario
-    const token = jwt.sign({ id: user._id, role: user.role }, process.env.JWT_SECRET, {
-      expiresIn: "30d",
-    });
+    const token = jwt.sign(
+      { id: user._id, role: user.role },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "30d",
+      }
+    );
 
     res.json({ message: "Login exitoso", token });
   } catch (error) {
     console.error("❌ ERROR en /login:", error);
-    res.status(500).json({ error: "Error en el servidor", details: error.message });
+    res
+      .status(500)
+      .json({ error: "Error en el servidor", details: error.message });
   }
 };
 
@@ -77,7 +88,10 @@ const forgotPassword = async (req, res) => {
     const { email } = req.body;
 
     const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ error: "No se encontró un usuario con ese email." });
+    if (!user)
+      return res
+        .status(404)
+        .json({ error: "No se encontró un usuario con ese email." });
 
     const resetToken = crypto.randomBytes(32).toString("hex");
     const resetTokenExpire = Date.now() + 1000 * 60 * 30;
@@ -107,8 +121,6 @@ const resetPassword = async (req, res) => {
       resetTokenExpire: { $gt: Date.now() },
     });
 
-    console.log("👤 Usuario encontrado:", user);
-
     if (!user) {
       return res.status(400).json({ error: "Token inválido o expirado." });
     }
@@ -134,7 +146,9 @@ const getUserProfile = async (req, res) => {
   try {
     const userId = req.user.id;
 
-    const user = await User.findById(userId).select("-password");
+    const user = await User.findById(userId).select(
+      "-password -resetToken -resetTokenExpire -intentsConfirmados"
+    );
     if (!user) {
       return res.status(404).json({ error: "Usuario no encontrado" });
     }
@@ -146,8 +160,11 @@ const getUserProfile = async (req, res) => {
   }
 };
 
-
-
-
 // EXPORTAMOS AMBAS FUNCIONES
-module.exports = { register, login , forgotPassword, resetPassword, getUserProfile};
+module.exports = {
+  register,
+  login,
+  forgotPassword,
+  resetPassword,
+  getUserProfile,
+};

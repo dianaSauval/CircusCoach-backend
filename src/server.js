@@ -27,7 +27,6 @@ const classRoutes = require("./routes/classRoutes");
 const courseRoutes = require("./routes/courseRoutes");
 const courseClassRoutes = require("./routes/courseClassRoutes");
 const presentialRoutes = require("./routes/presentialFormationsRoutes");
-const pagosRoutes = require("./routes/pagosRoutes");
 const uploadRoutes = require("./routes/videoRoutes");
 const stripeRoutes = require("./routes/stripe");
 const cloudinaryRoutes = require("./routes/cloudinaryRoutes");
@@ -36,6 +35,7 @@ const physicalProductRoutes = require("./routes/physicalProductRoutes");
 const bookRoutes = require("./routes/bookRoutes");
 const personalizedServiceRoutes = require("./routes/personalizedServiceRoutes");
 const resetEditionRoutes = require("./routes/resetEditionRoutes");
+const salesRoutes = require("./routes/salesRoutes");
 
 // ✅ 4) Mounts
 app.use("/api/auth", authRoutes);
@@ -46,7 +46,6 @@ app.use("/api/classes", classRoutes);
 app.use("/api/courses", courseRoutes);
 app.use("/api/course-classes", courseClassRoutes);
 app.use("/api/presential-formations", presentialRoutes);
-app.use("/api/pagos", pagosRoutes);
 app.use("/api/upload", uploadRoutes);
 app.use("/api/stripe", stripeRoutes); // crear-sesion, confirmar-compra, etc.
 app.use("/api/cloudinary", cloudinaryRoutes);
@@ -55,6 +54,7 @@ app.use("/api/physical-products", physicalProductRoutes);
 app.use("/api/books", bookRoutes);
 app.use("/api/personalized-services", personalizedServiceRoutes);
 app.use("/api/reset-editions", resetEditionRoutes);
+app.use("/api/sales", salesRoutes);
 
 app.get("/", (req, res) => {
   res.send("🚀 API de CircusCoach funcionando correctamente");

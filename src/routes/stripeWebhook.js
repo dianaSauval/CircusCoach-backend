@@ -62,27 +62,67 @@ router.post(
     try {
       console.log("📩 Evento recibido:", event.type);
 
-      if (event.type === "checkout.session.completed") {
+      // =========================================================
+      // NUEVO SISTEMA - PAYMENT INTENT
+      // =========================================================
+
+      if (event.type === "payment_intent.succeeded") {
+        const intent = event.data.object;
+
+        // Solo pedidos del nuevo sistema.
+        // No interferir con servicios personalizados.
+        if (!intent.metadata?.orderId) {
+          return res.status(200).send("OK");
+        }
+
+        const result = await confirmPurchaseOrder(intent);
+
+        // Permitir que Stripe reintente si falla el correo.
+        if (!result.emailSent) {
+          return res.status(500).send("Pedido registrado. Email pendiente.");
+        }
+
+        return res.status(200).send("OK");
+      }
+
+      // =========================================================
+      // CHECKOUT
+      // =========================================================
+
+      if (
+        event.type === "checkout.session.completed" ||
+        event.type === "checkout.session.async_payment_succeeded"
+      ) {
         const session = event.data.object;
 
-        console.log("🔥 checkout.session.completed recibido");
-        console.log("👉 metadata completa:", session.metadata);
+        console.log("🔥 Evento Checkout recibido:", event.type);
+
+        // No procesar sesiones cuyo pago todavía está pendiente.
+        if (session.payment_status !== "paid") {
+          return res.status(200).send("Pago pendiente");
+        }
+
         // =========================================================
-        // NUEVO SISTEMA - PAYMENT INTENT
+        // NUEVO SISTEMA DE PEDIDOS
         // =========================================================
 
-        if (event.type === "payment_intent.succeeded") {
-          const intent = event.data.object;
+        if (
+          session.metadata?.orderId &&
+          session.metadata?.kind !== "personalized-service"
+        ) {
+          const intentId =
+            typeof session.payment_intent === "string"
+              ? session.payment_intent
+              : session.payment_intent?.id;
 
-          // Solo pedidos del nuevo sistema.
-          // No interferir con servicios personalizados.
-          if (!intent.metadata?.orderId) {
-            return res.status(200).send("OK");
+          if (!intentId) {
+            throw new Error("No se encontró el PaymentIntent del pedido");
           }
+
+          const intent = await stripe.paymentIntents.retrieve(intentId);
 
           const result = await confirmPurchaseOrder(intent);
 
-          // Permitir que Stripe reintente si falla el correo.
           if (!result.emailSent) {
             return res.status(500).send("Pedido registrado. Email pendiente.");
           }
@@ -91,45 +131,6 @@ router.post(
         }
 
         // =========================================================
-        // NUEVO SISTEMA - CHECKOUT
-        // =========================================================
-
-        if (
-          event.type === "checkout.session.completed" ||
-          event.type === "checkout.session.async_payment_succeeded"
-        ) {
-          const session = event.data.object;
-
-          if (
-            session.metadata?.orderId &&
-            session.metadata?.kind !== "personalized-service"
-          ) {
-            if (session.payment_status !== "paid") {
-              return res.status(200).send("Pago pendiente");
-            }
-
-            const intentId =
-              typeof session.payment_intent === "string"
-                ? session.payment_intent
-                : session.payment_intent?.id;
-
-            if (!intentId) {
-              throw new Error("No se encontró el PaymentIntent del pedido");
-            }
-
-            const intent = await stripe.paymentIntents.retrieve(intentId);
-
-            const result = await confirmPurchaseOrder(intent);
-
-            if (!result.emailSent) {
-              return res
-                .status(500)
-                .send("Pedido registrado. Email pendiente.");
-            }
-
-            return res.status(200).send("OK");
-          }
-        }
         // =========================================================
         // A) PAGO EXITOSO DE SERVICIO PERSONALIZADO
         // =========================================================

@@ -88,7 +88,9 @@ const sendOrderEmail = async (orderId) => {
 
       order: {
         items: orderItems,
+        paidAt: order.paidAt,
 
+        accessUrl: "https://mycircuscoach.com/mis-cursos",
         subtotal: order.totalCents / 100,
         originalSubtotal: order.subtotalCents / 100,
         savings: order.savingsCents / 100,
@@ -249,6 +251,7 @@ const confirmPurchaseOrder = async (intent, expectedUserId = null) => {
       $set: {
         status: "paid",
         paidAt: new Date(),
+        isTest: !intent.livemode,
       },
     }
   );
@@ -273,3 +276,4 @@ const confirmPurchaseOrder = async (intent, expectedUserId = null) => {
 };
 
 module.exports = confirmPurchaseOrder;
+module.exports.sendOrderEmail = sendOrderEmail;

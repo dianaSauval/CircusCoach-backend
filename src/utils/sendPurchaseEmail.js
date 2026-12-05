@@ -134,6 +134,12 @@ module.exports = async function sendPurchaseEmail({
 
   const year = new Date().getFullYear();
   const accessDate = order.deliveryOrAccessDate || "inmediata";
+  const purchaseDate = order.paidAt
+    ? new Intl.DateTimeFormat("es-ES", {
+        dateStyle: "long",
+        timeZone: "Europe/Brussels",
+      }).format(new Date(order.paidAt))
+    : null;
 
   const html = `<!DOCTYPE html>
 <html lang="es">
@@ -176,10 +182,19 @@ module.exports = async function sendPurchaseEmail({
                 Confirmación de compra
               </h1>
               <p class="sub" style="margin:0 0 18px 0;font-family:Lato,Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.6;color:#143251;">
-                Hola ${buyer.name} ${buyer.surname}, ¡gracias por tu compra en
+                Hola ${escapeHtml(buyer.name)} ${escapeHtml(buyer.surname)}, ¡gracias por tu compra en
                 <strong style="color:#44838f;">${vendor.tradeName}</strong>!
               </p>
-
+${
+  purchaseDate
+    ? `
+      <p style="margin:0 0 16px 0;font-family:Lato,Arial,sans-serif;font-size:13px;color:#6b7a8b;">
+        Fecha de compra:
+        <strong>${escapeHtml(purchaseDate)}</strong>
+      </p>
+    `
+    : ""
+}
               <!-- Resumen -->
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
                      style="border-collapse:collapse;background:#f7fbfb;border:1px solid #e2f0ee;border-radius:12px;overflow:hidden;">
@@ -263,9 +278,9 @@ module.exports = async function sendPurchaseEmail({
                     </h2>
                     <ul style="margin:0 0 12px 18px;padding:0;font-family:Lato,Arial,sans-serif;font-size:13px;line-height:1.7;color:#143251;">
                       <li>Cómo presentar <strong>reclamos</strong>: ${vendor.claimsEmail}</li>
-                      <li><strong>Desistimiento</strong>: no aplica a productos digitales una vez entregados (ver condiciones completas).</li>
+                      <li><strong>Desistimiento</strong>: conforme a la normativa aplicable y a las condiciones generales de venta.</li>
                       <li><strong>Garantía legal</strong>: conforme a la normativa aplicable (ver condiciones).</li>
-                      <li>Resolución de litigios: plataforma europea ODR.</li>
+
                     </ul>
                     <p style="margin:0 0 14px 0;font-family:Lato,Arial,sans-serif;font-size:13px;line-height:1.7;">
                       Revisa las
@@ -300,6 +315,7 @@ module.exports = async function sendPurchaseEmail({
   const text = [
     `Confirmación de compra - ${vendor.tradeName}`,
     `Hola ${buyer.name} ${buyer.surname}, gracias por tu compra.`,
+    purchaseDate ? `Fecha de compra: ${purchaseDate}` : null,
     ``,
     `RESUMEN:`,
     ...(order.items || []).map(

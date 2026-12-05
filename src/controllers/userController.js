@@ -2,76 +2,147 @@ const User = require("../models/User");
 const bcrypt = require("bcrypt");
 
 // Obtener todos los usuarios (solo admin)
+// Obtener todos los usuarios (solo admin)
 const getUsers = async (req, res) => {
   try {
-    const users = await User.find();
+    const users = await User.find().select("name surname email role");
+
     res.status(200).json(users);
   } catch (error) {
     console.error("Error obteniendo usuarios:", error);
-    res.status(500).json({ error: "Error en el servidor" });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+    });
   }
 };
 
 // Obtener usuario por ID
 const getUserById = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id);
-    if (!user) return res.status(404).json({ error: "Usuario no encontrado" });
+    const user = await User.findById(req.params.id).select(
+      "-password -resetToken -resetTokenExpire -intentsConfirmados"
+    );
+
+    if (!user) {
+      return res.status(404).json({
+        error: "Usuario no encontrado",
+      });
+    }
+
     res.json(user);
   } catch (error) {
     console.error("Error obteniendo usuario:", error);
-    res.status(500).json({ error: "Error en el servidor" });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+    });
   }
 };
 
 // Crear un usuario
 const createUser = async (req, res) => {
   try {
-    const { name, surname, email, password, role } = req.body;
+    const { name, surname, email, password } = req.body;
+
     if (!name || !surname || !email || !password) {
-      return res
-        .status(400)
-        .json({ error: "Todos los campos son obligatorios" });
+      return res.status(400).json({
+        error: "Todos los campos son obligatorios",
+      });
     }
+
     const existingUser = await User.findOne({ email });
+
     if (existingUser) {
-      return res
-        .status(400)
-        .json({ error: "Ya existe una cuenta con ese correo electrónico" });
+      return res.status(400).json({
+        error: "Ya existe una cuenta con ese correo electrónico",
+      });
     }
+
     const hashedPassword = await bcrypt.hash(password, 10);
-    const userRole = role || "user";
+
     const newUser = new User({
       name,
       surname,
       email,
       password: hashedPassword,
-      role: userRole,
+      role: "user",
     });
+
     await newUser.save();
-    res
-      .status(201)
-      .json({ message: "Usuario creado con éxito", user: newUser });
+
+    res.status(201).json({
+      message: "Usuario creado con éxito",
+      user: {
+        _id: newUser._id,
+        name: newUser.name,
+        surname: newUser.surname,
+        email: newUser.email,
+        role: newUser.role,
+      },
+    });
   } catch (error) {
     console.error("Error creando usuario:", error);
-    res
-      .status(500)
-      .json({ error: "Error en el servidor", details: error.message });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+    });
   }
 };
 
 // Editar un usuario
 const updateUser = async (req, res) => {
   try {
-    const updatedUser = await User.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
-    });
-    if (!updatedUser)
-      return res.status(404).json({ error: "Usuario no encontrado" });
+    const allowedFields = ["name", "surname", "email"];
+
+    const updates = {};
+
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        if (typeof req.body[field] !== "string" || !req.body[field].trim()) {
+          return res.status(400).json({
+            error: `El campo ${field} no es válido`,
+          });
+        }
+
+        updates[field] = req.body[field].trim();
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        error: "No hay campos válidos para actualizar",
+      });
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      req.params.id,
+      { $set: updates },
+      {
+        new: true,
+        runValidators: true,
+      }
+    ).select("-password -resetToken -resetTokenExpire -intentsConfirmados");
+
+    if (!updatedUser) {
+      return res.status(404).json({
+        error: "Usuario no encontrado",
+      });
+    }
+
     res.json(updatedUser);
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(400).json({
+        error: "Ese correo electrónico ya está registrado",
+      });
+    }
+
     console.error("Error actualizando usuario:", error);
-    res.status(500).json({ error: "Error en el servidor" });
+
+    res.status(500).json({
+      error: "Error en el servidor",
+    });
   }
 };
 
@@ -120,8 +191,7 @@ const marcarClaseCurso = async (req, res) => {
 
 // 🔹 CURSOS: Desmarcar clase
 const desmarcarClaseCurso = async (req, res) => {
-  const { id, courseId } = req.params;
-  const { classId } = req.body;
+  const { id, courseId, classId } = req.params;
 
   try {
     const user = await User.findById(id);
@@ -246,53 +316,6 @@ const obtenerProgresoCurso = async (req, res) => {
 };
 
 // Agregar curso a cursosComprados (opcional)
-const comprarCurso = async (req, res) => {
-  const { id, courseId } = req.params;
-
-  try {
-    const user = await User.findById(id);
-    if (!user) {
-      return res.status(404).json({ error: "Usuario no encontrado" });
-    }
-
-    const yaComprado = user.cursosComprados.some(
-      (item) => item.courseId?.toString() === courseId
-    );
-
-    const yaAceptado = user.aceptacionTerminos.some(
-      (item) => item.itemId?.toString() === courseId && item.tipo === "curso"
-    );
-
-    if (!yaComprado) {
-      const fechaExpiracion = new Date();
-      fechaExpiracion.setFullYear(fechaExpiracion.getFullYear() + 1);
-
-      user.cursosComprados.push({
-        courseId,
-        fechaExpiracion,
-      });
-    }
-
-    if (!yaAceptado) {
-      user.aceptacionTerminos.push({
-        tipo: "curso",
-        itemId: courseId,
-        aceptado: true,
-        fecha: new Date(),
-      });
-    }
-
-    await user.save();
-
-    res.json({
-      message: "Curso agregado a cursos comprados",
-      cursos: user.cursosComprados,
-    });
-  } catch (error) {
-    console.error("Error comprando curso:", error);
-    res.status(500).json({ error: "Error en el servidor" });
-  }
-};
 
 // Obtener cursos y formaciones compradas
 // Obtener cursos, formaciones y libros comprados
@@ -360,6 +383,5 @@ module.exports = {
   marcarClaseFormacion,
   desmarcarClaseFormacion,
   obtenerProgresoFormacion,
-  comprarCurso,
   getComprasDelUsuario,
 };

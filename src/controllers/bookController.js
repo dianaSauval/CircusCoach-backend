@@ -3,7 +3,6 @@ const Book = require("../models/Book");
 const slugify = require("slugify");
 const { deleteArchivoCloudinary } = require("./cloudinaryController");
 
-
 // Helpers
 const buildSlug = (input = "") =>
   slugify(String(input), { lower: true, strict: true, trim: true });
@@ -84,7 +83,9 @@ exports.createBook = async (req, res) => {
     console.error("❌ Error createBook:", err.message);
 
     if (isDuplicateKeyError(err)) {
-      return res.status(409).json({ error: "Duplicate key (slug already exists)" });
+      return res
+        .status(409)
+        .json({ error: "Duplicate key (slug already exists)" });
     }
 
     return res.status(500).json({ error: "Error creating book" });
@@ -126,11 +127,14 @@ exports.updateBook = async (req, res) => {
 
     // Campos simples
     if (title !== undefined) book.title = String(title).trim();
-    if (description !== undefined) book.description = String(description).trim();
+    if (description !== undefined)
+      book.description = String(description).trim();
 
     if (language !== undefined) {
       if (!["es", "en", "fr"].includes(language)) {
-        return res.status(400).json({ error: "Invalid language. Use es/en/fr" });
+        return res
+          .status(400)
+          .json({ error: "Invalid language. Use es/en/fr" });
       }
       book.language = language;
     }
@@ -197,7 +201,9 @@ exports.updateBook = async (req, res) => {
     console.error("❌ Error updateBook:", err.message);
 
     if (isDuplicateKeyError(err)) {
-      return res.status(409).json({ error: "Duplicate key (slug already exists)" });
+      return res
+        .status(409)
+        .json({ error: "Duplicate key (slug already exists)" });
     }
 
     return res.status(500).json({ error: "Error updating book" });
@@ -217,8 +223,10 @@ exports.deleteBook = async (req, res) => {
     if (!book) return res.status(404).json({ error: "Book not found" });
 
     if (deleteAssets) {
-      if (book?.pdf?.public_id) await deleteArchivoCloudinary(book.pdf.public_id, "raw");
-      if (book?.coverImage?.public_id) await deleteArchivoCloudinary(book.coverImage.public_id, "image");
+      if (book?.pdf?.public_id)
+        await deleteArchivoCloudinary(book.pdf.public_id, "raw");
+      if (book?.coverImage?.public_id)
+        await deleteArchivoCloudinary(book.coverImage.public_id, "image");
     }
 
     await Book.findByIdAndDelete(id);
@@ -235,7 +243,9 @@ exports.deleteBook = async (req, res) => {
  */
 exports.getBooks = async (req, res) => {
   try {
-    const books = await Book.find({ visible: true }).sort({ createdAt: -1 });
+    const books = await Book.find({ visible: true })
+      .select("-pdf")
+      .sort({ createdAt: -1 });
     return res.json(books);
   } catch (err) {
     console.error("❌ Error getBooks:", err.message);
@@ -263,7 +273,10 @@ exports.getAllBooksAdmin = async (req, res) => {
 exports.getBookById = async (req, res) => {
   try {
     const { id } = req.params;
-    const book = await Book.findOne({ _id: id, visible: true });
+    const book = await Book.findOne({
+      _id: id,
+      visible: true,
+    }).select("-pdf");
     if (!book) return res.status(404).json({ error: "Book not found" });
     return res.json(book);
   } catch (err) {
@@ -279,7 +292,10 @@ exports.getBookById = async (req, res) => {
 exports.getBookBySlug = async (req, res) => {
   try {
     const { slug } = req.params;
-    const book = await Book.findOne({ slug, visible: true });
+    const book = await Book.findOne({
+      slug,
+      visible: true,
+    }).select("-pdf");
     if (!book) return res.status(404).json({ error: "Book not found" });
     return res.json(book);
   } catch (err) {
@@ -300,11 +316,7 @@ exports.setBookVisibility = async (req, res) => {
       return res.status(400).json({ error: "visible must be boolean" });
     }
 
-    const book = await Book.findByIdAndUpdate(
-      id,
-      { visible },
-      { new: true }
-    );
+    const book = await Book.findByIdAndUpdate(id, { visible }, { new: true });
 
     if (!book) return res.status(404).json({ error: "Book not found" });
 
@@ -314,7 +326,6 @@ exports.setBookVisibility = async (req, res) => {
     return res.status(500).json({ error: "Error updating visibility" });
   }
 };
-
 
 /**
  * 📘 GET BOOK PDF (user/admin)
@@ -327,7 +338,7 @@ exports.getBookFile = async (req, res) => {
     const { id } = req.params; // bookId
 
     const book = await Book.findById(id);
-    if (!book || !book.visible) {
+    if (!book) {
       return res.status(404).json({ error: "Book not found" });
     }
 
@@ -351,7 +362,7 @@ exports.getBookFile = async (req, res) => {
 
     // 📚 Verificar compra
     const comproLibro = user.librosComprados?.some(
-      (c) => c.bookId.toString() === id
+      (c) => c.bookId?.toString() === id
     );
 
     if (!comproLibro) {

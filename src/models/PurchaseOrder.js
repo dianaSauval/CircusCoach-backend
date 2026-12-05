@@ -95,6 +95,11 @@ const purchaseOrderSchema = new mongoose.Schema(
       default: "eur",
     },
 
+    isTest: {
+      type: Boolean,
+      default: null,
+    },
+
     language: {
       type: String,
       enum: ["es", "en", "fr"],

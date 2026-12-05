@@ -16,16 +16,37 @@ const {
   uploadPdfMiddleware,
   MAX_BOOK_PDF_MB,
 } = require("../middlewares/pdfMulter");
-const { authMiddleware, isAdminMiddleware } = require("../middlewares/authMiddleware");
+const {
+  authMiddleware,
+  isAdminMiddleware,
+} = require("../middlewares/authMiddleware");
 
-// 📤 Subida de PDF público (para cursos)
-router.post("/upload-pdf-publico", uploadPdfMiddleware, uploadPdfPublico);
+// Subida de PDF público (admin)
+router.post(
+  "/upload-pdf-publico",
+  authMiddleware,
+  isAdminMiddleware,
+  uploadPdfMiddleware,
+  uploadPdfPublico
+);
 
-// 📤 Subida de PDF privado (para clases)
-router.post("/upload-pdf-privado", uploadPdfMiddleware, uploadPdfPrivado);
+// Subida de PDF privado (admin)
+router.post(
+  "/upload-pdf-privado",
+  authMiddleware,
+  isAdminMiddleware,
+  uploadPdfMiddleware,
+  uploadPdfPrivado
+);
 
-// 📸 Subida de imagen de curso (tipo flyer)
-router.post("/upload-imagen-curso", uploadImagenMiddleware, uploadImagenCurso);
+// Subida de imagen de curso (admin)
+router.post(
+  "/upload-imagen-curso",
+  authMiddleware,
+  isAdminMiddleware,
+  uploadImagenMiddleware,
+  uploadImagenCurso
+);
 
 // 📘 Subida de PDF de libro (admin)
 router.post(
@@ -57,23 +78,22 @@ router.post(
       });
     });
   },
-  uploadPdfLibro,
+  uploadPdfLibro
 );
 
 // 🗑 Eliminación general de archivos (PDFs o imágenes)
 router.delete("/delete", authMiddleware, isAdminMiddleware, deleteArchivo);
 
-
 router.get(
   "/privado/:classId/:pdfIndex/:lang",
   authMiddleware,
-  obtenerPdfPrivado,
+  obtenerPdfPrivado
 );
 
 router.get(
   "/pdf-curso-privado/:classId/:pdfIndex/:lang",
   authMiddleware,
-  obtenerPdfPrivadoCurso,
+  obtenerPdfPrivadoCurso
 );
 
 module.exports = router;
