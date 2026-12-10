@@ -1,13 +1,15 @@
 // utils/sendRecoveryEmail.js
-require('dotenv').config();
-const sendEmailGmail = require('./sendEmailGmail');
+require("dotenv").config();
+const sendEmailGmail = require("./sendEmailGmail");
 
 // Base del frontend para armar el link (prod o dev)
 const FRONTEND_BASE =
-  process.env.FRONTEND_BASE_URL || process.env.PUBLIC_FRONTEND_URL || 'http://localhost:5173';
+  process.env.FRONTEND_BASE_URL ||
+  process.env.PUBLIC_FRONTEND_URL ||
+  "http://localhost:5173";
 
 function buildRecoveryLink(token) {
-  const base = FRONTEND_BASE.replace(/\/+$/, ''); // sin barra final
+  const base = FRONTEND_BASE.replace(/\/+$/, ""); // sin barra final
   return `${base}/reset-password/${token}`;
 }
 
@@ -37,6 +39,10 @@ async function sendRecoveryEmail(to, token) {
           <p style="margin:0 0 16px 0;font-family:Lato,Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.6;color:#143251;">
             Hacé clic en el botón para crear una nueva contraseña. Si no solicitaste este cambio, ignorá este mensaje.
           </p>
+          <p style="margin:0 0 16px 0;font-family:Lato,Arial,sans-serif;font-size:14px;line-height:1.6;color:#6b7a8b;">
+  Por motivos de seguridad, este enlace es válido durante
+  30 minutos y solo puede utilizarse una vez.
+</p>
 
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
                  style="border-collapse:collapse;background:#f7fbfb;border:1px solid #e2f0ee;border-radius:12px;">
@@ -66,18 +72,19 @@ async function sendRecoveryEmail(to, token) {
 </html>`;
 
   const text = [
-    'Recuperá tu contraseña - CircusCoach',
-    '',
-    'Hacé clic en el siguiente enlace para crear una nueva contraseña:',
+    "Recuperá tu contraseña - CircusCoach",
+    "",
+    "Hacé clic en el siguiente enlace para crear una nueva contraseña:",
     recoveryLink,
-    '',
-    'Si no solicitaste este cambio, ignorá este mensaje.',
+    "",
+    "Si no solicitaste este cambio, ignorá este mensaje.",
     `© ${year} CircusCoach by Rocío Garrote`,
-  ].join('\n');
+    "Este enlace es válido durante 30 minutos y solo puede utilizarse una vez.",
+  ].join("\n");
 
   await sendEmailGmail({
     to,
-    subject: 'Recuperá tu contraseña - CircusCoach',
+    subject: "Recuperá tu contraseña - CircusCoach",
     html,
     text,
     from: process.env.EMAIL_SENDER, // ej: "Soporte CircusCoach <soporte@tudominio.com>"

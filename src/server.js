@@ -9,6 +9,10 @@ dotenv.config();
 connectDB();
 
 const app = express();
+
+// Confiar únicamente en el proxy local de Nginx
+app.set("trust proxy", "loopback");
+
 app.use(cors());
 
 // ✅ 1) Webhook de Stripe ANTES de express.json()
@@ -61,6 +65,8 @@ app.get("/", (req, res) => {
 });
 
 const PORT = process.env.PORT || 5001;
-app.listen(PORT, () => {
-  console.log(`🚀 Servidor corriendo en puerto ${PORT}`);
+const HOST = "127.0.0.1";
+
+app.listen(PORT, HOST, () => {
+  console.log(`🚀 Servidor corriendo en http://${HOST}:${PORT}`);
 });
